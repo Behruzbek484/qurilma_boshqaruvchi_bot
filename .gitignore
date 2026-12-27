@@ -1,0 +1,6 @@
+.env
+.venv/
+__pycache__/
+.idea/
+qaydlar.txt
+cloudflared.exe

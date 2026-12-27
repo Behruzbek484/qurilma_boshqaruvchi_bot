@@ -1,0 +1,6 @@
+aiogram==3.34.0
+opencv-python-headless
+pyautogui
+pyperclip
+Pillow
+psutil
