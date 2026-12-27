@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import re
+import subprocess
 from pathlib import Path
 from urllib.parse import parse_qsl
 
@@ -27,6 +28,7 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 CLOUDFLARED = Path(__file__).resolve().parent / "cloudflared.exe"
 TUNNEL_URL: str | None = None
 _tunnel_proc: asyncio.subprocess.Process | None = None
+_tunnel_task: asyncio.Task | None = None
 _runner: web.AppRunner | None = None
 
 ALLOWED_HOTKEYS = {
@@ -185,31 +187,43 @@ async def _start_tunnel(port: int):
         logging.warning("cloudflared.exe topilmadi: Mini App tunneli ishga tushmadi.")
         return
 
-    _tunnel_proc = await asyncio.create_subprocess_exec(
-        str(CLOUDFLARED),
-        "tunnel",
-        "--url",
-        f"http://127.0.0.1:{port}",
-        "--no-autoupdate",
-        stdout=asyncio.subprocess.DEVNULL,
-        stderr=asyncio.subprocess.PIPE,
-    )
-
     pattern = re.compile(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com")
-    assert _tunnel_proc.stderr is not None
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
     while True:
-        line = await _tunnel_proc.stderr.readline()
-        if not line:
-            break
-        decoded = line.decode("utf-8", errors="ignore")
-        match = pattern.search(decoded)
-        if match:
-            TUNNEL_URL = match.group(0)
-            logging.info("Mini App URL: %s", TUNNEL_URL)
+        TUNNEL_URL = None
+        pending_url = None
+        _tunnel_proc = await asyncio.create_subprocess_exec(
+            str(CLOUDFLARED),
+            "tunnel",
+            "--url",
+            f"http://127.0.0.1:{port}",
+            "--no-autoupdate",
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.PIPE,
+            creationflags=flags,
+        )
+
+        assert _tunnel_proc.stderr is not None
+        while True:
+            line = await _tunnel_proc.stderr.readline()
+            if not line:
+                break
+            decoded = line.decode("utf-8", errors="ignore")
+            match = pattern.search(decoded)
+            if match:
+                pending_url = match.group(0)
+            if pending_url and "Registered tunnel connection" in decoded:
+                TUNNEL_URL = pending_url
+                logging.info("Mini App URL: %s", TUNNEL_URL)
+
+        await _tunnel_proc.wait()
+        TUNNEL_URL = None
+        await asyncio.sleep(3)
 
 
 async def start_webapp(port: int = 8765):
-    global _runner
+    global _runner, _tunnel_task
     app = web.Application()
     app.router.add_get("/", handle_index)
     app.router.add_get("/api/screen", handle_screen)
@@ -223,10 +237,12 @@ async def start_webapp(port: int = 8765):
     await _runner.setup()
     site = web.TCPSite(_runner, "127.0.0.1", port)
     await site.start()
-    asyncio.create_task(_start_tunnel(port))
+    _tunnel_task = asyncio.create_task(_start_tunnel(port))
 
 
 async def stop_webapp():
+    if _tunnel_task:
+        _tunnel_task.cancel()
     if _tunnel_proc and _tunnel_proc.returncode is None:
         _tunnel_proc.terminate()
     if _runner:
