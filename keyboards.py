@@ -21,10 +21,13 @@ SICHQONCHA = "🖱 Sichqoncha"
 KLAVISH = "⌨️ Klavishlar"
 DASTUR = "🚀 Dasturlar"
 FAYLLAR = "📁 Fayllar"
+KUZATUV = "👁 Jonli nazorat"
+EKRAN_XABAR = "💬 Ekranga xabar"
 
 pc_menu = RM(
     keyboard=[
         [KB(text=HOLAT), KB(text=EKRAN)],
+        [KB(text=KUZATUV), KB(text=EKRAN_XABAR)],
         [KB(text=BRAUZER), KB(text=VSCODE)],
         [KB(text=KAMERA), KB(text=BATAREYA)],
         [KB(text=MEDIA), KB(text=BUFER)],

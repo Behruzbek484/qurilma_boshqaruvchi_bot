@@ -9,12 +9,14 @@ import avto
 import ilovalar
 import boshqaruv
 import foydali
+import kuzatuv
 import qoshimcha
 from config import ADMIN_ID, BOT_TOKEN
 
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
 dp.include_router(admin.router)
+dp.include_router(kuzatuv.router)
 dp.include_router(qoshimcha.router)
 dp.include_router(foydali.router)
 dp.include_router(boshqaruv.router)
