@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Noutbuk Nazorati</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --card-hover: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #3b82f6;
+      --danger: #ef4444;
+      --success: #22c55e;
+      --border: #334155;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: var(--bg); color: var(--text); padding: 12px; padding-bottom: 76px; user-select: none; -webkit-user-select: none; }
+    .stats { display: flex; gap: 8px; margin-bottom: 10px; font-size: 12px; }
+    .stat { flex: 1; background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 8px; text-align: center; }
+    .stat b { display: block; font-size: 14px; margin-top: 2px; }
+    .tabs { position: fixed; bottom: 0; left: 0; right: 0; display: flex; background: #020617; border-top: 1px solid var(--border); z-index: 50; }
+    .tab { flex: 1; padding: 12px 6px; text-align: center; font-size: 13px; color: var(--muted); cursor: pointer; border: none; background: none; }
+    .tab.active { color: var(--accent); font-weight: 600; border-top: 2px solid var(--accent); }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 12px; margin-bottom: 10px; }
+    .screen-wrap { position: relative; border-radius: 10px; overflow: hidden; border: 1px solid var(--border); background: #000; margin-bottom: 10px; }
+    .screen-wrap img { width: 100%; display: block; cursor: crosshair; }
+    .row { display: flex; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+    button.btn { flex: 1; min-width: 72px; padding: 10px 8px; border-radius: 10px; border: 1px solid var(--border); background: var(--card); color: var(--text); font-size: 13px; font-weight: 500; cursor: pointer; }
+    button.btn:active { background: var(--card-hover); transform: scale(0.98); }
+    button.btn.primary { background: var(--accent); border-color: var(--accent); }
+    button.btn.danger { background: rgba(239, 68, 68, 0.16); border-color: var(--danger); color: #fca5a5; }
+    .touchpad { height: 170px; background: radial-gradient(circle at center, #1e293b, #0f172a); border: 2px dashed var(--border); border-radius: 14px; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 13px; touch-action: none; margin-bottom: 10px; }
+    .app-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; margin-bottom: 8px; }
+    .app-info { overflow: hidden; }
+    .app-name { font-weight: 600; font-size: 14px; }
+    .app-title { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 210px; }
+    .kill-btn { padding: 8px 12px; border-radius: 8px; border: 1px solid var(--danger); background: rgba(239,68,68,0.18); color: #fca5a5; font-size: 12px; font-weight: 600; cursor: pointer; flex-shrink: 0; }
+    input, textarea { width: 100%; background: #0f172a; color: var(--text); border: 1px solid var(--border); border-radius: 10px; padding: 10px; font-size: 14px; margin-bottom: 8px; }
+    .toast { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); background: #020617; border: 1px solid var(--accent); color: var(--text); padding: 8px 14px; border-radius: 20px; font-size: 12px; z-index: 100; display: none; }
+  </style>
+</head>
+<body>
+  <div id="toast" class="toast"></div>
+
+  <div class="stats">
+    <div class="stat">CPU<b id="cpu">--%</b></div>
+    <div class="stat">RAM<b id="ram">--%</b></div>
+    <div class="stat">Batareya<b id="bat">--%</b></div>
+  </div>
+
+  <!-- Tab 1: Live Screen & Mouse -->
+  <div id="tab-screen" class="panel active">
+    <div class="screen-wrap">
+      <img id="screenImg" alt="Ekran yuklanmoqda..." />
+    </div>
+    <div class="row">
+      <button class="btn primary" id="liveToggle">⏸ Live: 2s</button>
+      <button class="btn" onclick="refreshScreen()">🔄 Yangilash</button>
+      <button class="btn" id="padToggle">🖱 Touchpad</button>
+    </div>
+    <div id="touchpadBox" class="touchpad" style="display:none;">
+      Barmog'ingizni suring — kursor harakatlanadi (bosish = click)
+    </div>
+    <div class="row">
+      <button class="btn" onclick="mouseAction('click')">Chap bosish</button>
+      <button class="btn" onclick="mouseAction('double')">2x bosish</button>
+      <button class="btn" onclick="mouseAction('right')">O'ng tugma</button>
+    </div>
+    <div class="row">
+      <button class="btn" onclick="mouseScroll(350)">⬆️ Tepaga</button>
+      <button class="btn" onclick="mouseScroll(-350)">⬇️ Pastga</button>
+    </div>
+  </div>
+
+  <!-- Tab 2: Active & Open Apps -->
+  <div id="tab-apps" class="panel">
+    <div class="card" id="activeAppCard">
+      <div style="font-size:12px; color:var(--muted);">Hozir faol ilova:</div>
+      <div id="activeAppName" style="font-size:16px; font-weight:700; margin-top:4px;">Yuklanmoqda...</div>
+      <div id="activeAppTitle" style="font-size:12px; color:var(--muted); margin-top:2px;"></div>
+    </div>
+    <div class="row">
+      <button class="btn primary" onclick="refreshStatus()">🔄 Ro'yxatni yangilash</button>
+    </div>
+    <div id="appsList"></div>
+  </div>
+
+  <!-- Tab 3: Alert & Keyboard -->
+  <div id="tab-msg" class="panel">
+    <div class="card">
+      <div style="font-weight:600; margin-bottom:8px;">💬 Ekranga xabar chiqarish</div>
+      <textarea id="alertText" rows="2" placeholder="Masalan: Noutbukdan tur!"></textarea>
+      <button class="btn primary" style="width:100%;" onclick="sendAlert()">📢 Ekranga chiqarish</button>
+    </div>
+    <div class="card">
+      <div style="font-weight:600; margin-bottom:8px;">⌨️ Faol oynaga matn yozish</div>
+      <input id="typeText" type="text" placeholder="Matn yozing..." />
+      <div class="row">
+        <button class="btn" onclick="sendText(false)">Yozish</button>
+        <button class="btn primary" onclick="sendText(true)">Yozish + Enter</button>
+      </div>
+      <div class="row" style="margin-top:6px;">
+        <button class="btn" onclick="sendHotkey('esc')">Esc</button>
+        <button class="btn" onclick="sendHotkey('enter')">Enter</button>
+        <button class="btn" onclick="sendHotkey('alt+tab')">Alt+Tab</button>
+        <button class="btn" onclick="sendHotkey('win+d')">Ish stoli</button>
+        <button class="btn danger" onclick="sendHotkey('ctrl+w')">Tab yopish</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" onclick="switchTab('screen', this)">🖥 Ekran & Sichqoncha</button>
+    <button class="tab" onclick="switchTab('apps', this)">👁 Ilovalar</button>
+    <button class="tab" onclick="switchTab('msg', this)">💬 Xabar & Klavish</button>
+  </div>
+
+  <script>
+    const tg = window.Telegram.WebApp;
+    tg.ready();
+    tg.expand();
+
+    const initData = tg.initData || "";
+    let liveOn = true;
+    let screenTimer = null;
+    let statusTimer = null;
+    let screenBusy = false;
+
+    function showToast(msg) {
+      const t = document.getElementById("toast");
+      t.textContent = msg;
+      t.style.display = "block";
+      clearTimeout(t._tid);
+      t._tid = setTimeout(() => { t.style.display = "none"; }, 2000);
+    }
+
+    async function api(path, opts = {}) {
+      const headers = Object.assign({ "X-Telegram-Init-Data": initData }, opts.headers || {});
+      if (opts.body && typeof opts.body === "object") {
+        headers["Content-Type"] = "application/json";
+        opts.body = JSON.stringify(opts.body);
+      }
+      const res = await fetch(path, Object.assign({}, opts, { headers }));
+      if (!res.ok) throw new Error("API xatosi: " + res.status);
+      return res;
+    }
+
+    function switchTab(name, el) {
+      document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
+      document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
+      document.getElementById("tab-" + name).classList.add("active");
+      el.classList.add("active");
+      if (name === "apps") refreshStatus();
+    }
+
+    async function refreshScreen() {
+      if (screenBusy) return;
+      screenBusy = true;
+      try {
+        const res = await api("/api/screen");
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const img = document.getElementById("screenImg");
+        const oldUrl = img.dataset.objUrl;
+        img.src = url;
+        img.dataset.objUrl = url;
+        if (oldUrl) URL.revokeObjectURL(oldUrl);
+      } catch (e) {
+      } finally {
+        screenBusy = false;
+      }
+    }
+
+    async function refreshStatus() {
+      try {
+        const res = await api("/api/status");
+        const data = await res.json();
+        document.getElementById("cpu").textContent = Math.round(data.cpu) + "%";
+        document.getElementById("ram").textContent = Math.round(data.ram) + "%";
+        document.getElementById("bat").textContent = data.battery !== null ? data.battery + "%" : "Yo'q";
+
+        const act = data.active;
+        document.getElementById("activeAppName").textContent = act ? "🟢 " + act.name : "⚪️ Aniqlanmadi";
+        document.getElementById("activeAppTitle").textContent = act ? act.title : "";
+
+        const list = document.getElementById("appsList");
+        list.innerHTML = "";
+        data.apps.forEach(app => {
+          const item = document.createElement("div");
+          item.className = "app-item";
+          item.innerHTML = `
+            <div class="app-info">
+              <div class="app-name">${escapeHtml(app.name)}</div>
+              <div class="app-title">${escapeHtml(app.title)}</div>
+            </div>
+            <button class="kill-btn" onclick="killApp(${app.pid})">❌ Yopish</button>
+          `;
+          list.appendChild(item);
+        });
+      } catch (e) {}
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+    }
+
+    document.getElementById("screenImg").addEventListener("click", async (e) => {
+      const rect = e.target.getBoundingClientRect();
+      const rx = (e.clientX - rect.left) / rect.width;
+      const ry = (e.clientY - rect.top) / rect.height;
+      await api("/api/mouse", { method: "POST", body: { action: "click_at", rx, ry } });
+      showToast("🖱 Bosildi");
+      setTimeout(refreshScreen, 350);
+    });
+
+    document.getElementById("liveToggle").addEventListener("click", (e) => {
+      liveOn = !liveOn;
+      e.target.textContent = liveOn ? "⏸ Live: 2s" : "▶️ Live: Pauza";
+      e.target.classList.toggle("primary", liveOn);
+    });
+
+    document.getElementById("padToggle").addEventListener("click", (e) => {
+      const box = document.getElementById("touchpadBox");
+      const open = box.style.display === "none";
+      box.style.display = open ? "flex" : "none";
+      e.target.classList.toggle("primary", open);
+    });
+
+    // Touchpad drag & tap
+    const pad = document.getElementById("touchpadBox");
+    let lastX = null, lastY = null, moved = false, pendingDx = 0, pendingDy = 0, moveLock = false;
+    pad.addEventListener("touchstart", (e) => {
+      const t = e.touches[0];
+      lastX = t.clientX; lastY = t.clientY; moved = false;
+    });
+    pad.addEventListener("touchmove", (e) => {
+      e.preventDefault();
+      const t = e.touches[0];
+      const dx = Math.round((t.clientX - lastX) * 2.2);
+      const dy = Math.round((t.clientY - lastY) * 2.2);
+      lastX = t.clientX; lastY = t.clientY;
+      if (Math.abs(dx) > 1 || Math.abs(dy) > 1) moved = true;
+      pendingDx += dx; pendingDy += dy;
+      flushMove();
+    }, { passive: false });
+    pad.addEventListener("touchend", () => {
+      if (!moved) mouseAction("click");
+      lastX = null; lastY = null;
+    });
+
+    async function flushMove() {
+      if (moveLock || (pendingDx === 0 && pendingDy === 0)) return;
+      moveLock = true;
+      const dx = pendingDx, dy = pendingDy;
+      pendingDx = 0; pendingDy = 0;
+      try {
+        await api("/api/mouse", { method: "POST", body: { action: "move", dx, dy } });
+      } finally {
+        moveLock = false;
+        if (pendingDx !== 0 || pendingDy !== 0) flushMove();
+      }
+    }
+
+    async function mouseAction(action) {
+      await api("/api/mouse", { method: "POST", body: { action } });
+      showToast("🖱 " + action);
+      setTimeout(refreshScreen, 350);
+    }
+
+    async function mouseScroll(delta) {
+      await api("/api/mouse", { method: "POST", body: { action: "scroll", delta } });
+      setTimeout(refreshScreen, 300);
+    }
+
+    async function killApp(pid) {
+      const res = await api("/api/kill", { method: "POST", body: { pid } });
+      const data = await res.json();
+      showToast(data.message || "Yopildi");
+      setTimeout(refreshStatus, 400);
+    }
+
+    async function sendAlert() {
+      const el = document.getElementById("alertText");
+      const text = el.value.trim();
+      if (!text) return;
+      await api("/api/alert", { method: "POST", body: { text } });
+      el.value = "";
+      showToast("📢 Xabar ekranga chiqarildi");
+    }
+
+    async function sendText(enter) {
+      const el = document.getElementById("typeText");
+      const text = el.value;
+      if (!text) return;
+      await api("/api/key", { method: "POST", body: { text, enter } });
+      el.value = "";
+      showToast("⌨️ Yozildi");
+    }
+
+    async function sendHotkey(hotkey) {
+      await api("/api/key", { method: "POST", body: { hotkey } });
+      showToast("⌨️ " + hotkey);
+    }
+
+    refreshScreen();
+    refreshStatus();
+    screenTimer = setInterval(() => { if (liveOn) refreshScreen(); }, 2000);
+    statusTimer = setInterval(refreshStatus, 4000);
+  </script>
+</body>
+</html>

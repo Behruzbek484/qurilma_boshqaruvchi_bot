@@ -23,18 +23,20 @@ DASTUR = "🚀 Dasturlar"
 FAYLLAR = "📁 Fayllar"
 KUZATUV = "👁 Jonli nazorat"
 EKRAN_XABAR = "💬 Ekranga xabar"
+MINI_APP = "📱 Mini App"
 
 pc_menu = RM(
     keyboard=[
         [KB(text=HOLAT), KB(text=EKRAN)],
-        [KB(text=KUZATUV), KB(text=EKRAN_XABAR)],
-        [KB(text=BRAUZER), KB(text=VSCODE)],
-        [KB(text=KAMERA), KB(text=BATAREYA)],
-        [KB(text=MEDIA), KB(text=BUFER)],
-        [KB(text=SICHQONCHA), KB(text=KLAVISH)],
-        [KB(text=DASTUR), KB(text=FAYLLAR)],
-        [KB(text=QUVVAT), KB(text="➕ Yana")],
-        [KB(text=QULFLASH), KB(text=YORDAM)],
+        [KB(text=KUZATUV), KB(text=MINI_APP)],
+        [KB(text=EKRAN_XABAR), KB(text=BRAUZER)],
+        [KB(text=VSCODE), KB(text=KAMERA)],
+        [KB(text=BATAREYA), KB(text=MEDIA)],
+        [KB(text=BUFER), KB(text=SICHQONCHA)],
+        [KB(text=KLAVISH), KB(text=DASTUR)],
+        [KB(text=FAYLLAR), KB(text=QUVVAT)],
+        [KB(text="➕ Yana"), KB(text=QULFLASH)],
+        [KB(text=YORDAM)],
     ],
     resize_keyboard=True,
 )

@@ -11,11 +11,13 @@ import boshqaruv
 import foydali
 import kuzatuv
 import qoshimcha
+import webapp
 from config import ADMIN_ID, BOT_TOKEN
 
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
 dp.include_router(admin.router)
+dp.include_router(webapp.router)
 dp.include_router(kuzatuv.router)
 dp.include_router(qoshimcha.router)
 dp.include_router(foydali.router)
@@ -42,7 +44,11 @@ async def set_commands():
 async def main():
     await bot.delete_webhook()
     await set_commands()
-    await dp.start_polling(bot)
+    await webapp.start_webapp()
+    try:
+        await dp.start_polling(bot)
+    finally:
+        await webapp.stop_webapp()
 
 
 if __name__ == "__main__":
