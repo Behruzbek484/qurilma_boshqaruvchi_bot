@@ -56,12 +56,16 @@
 
   <!-- Tab 1: Live Screen & Mouse -->
   <div id="tab-screen" class="panel active">
+    <div class="row">
+      <button class="btn primary" id="modeScreen" onclick="setViewMode('screen')">🖥 Ekran</button>
+      <button class="btn" id="modeCamera" onclick="setViewMode('camera')">📷 Kamera</button>
+    </div>
     <div class="screen-wrap">
       <img id="screenImg" alt="Ekran yuklanmoqda..." />
     </div>
     <div class="row">
       <button class="btn primary" id="liveToggle">⏸ Live: 2s</button>
-      <button class="btn" onclick="refreshScreen()">🔄 Yangilash</button>
+      <button class="btn" onclick="refreshMedia()">🔄 Yangilash</button>
       <button class="btn" id="padToggle">🖱 Touchpad</button>
     </div>
     <div id="touchpadBox" class="touchpad" style="display:none;">
@@ -89,6 +93,20 @@
       <button class="btn primary" onclick="refreshStatus()">🔄 Ro'yxatni yangilash</button>
     </div>
     <div id="appsList"></div>
+
+    <div class="card" style="margin-top:12px;">
+      <div style="font-weight:600; margin-bottom:8px;">⛔ Qora ro'yxat (avtomatik yopish)</div>
+      <div class="row">
+        <input id="blockInput" type="text" placeholder="Masalan: steam.exe" style="margin-bottom:0;" />
+        <button class="btn danger" style="flex:0 0 auto;" onclick="addBlock()">Bloklash</button>
+      </div>
+      <div id="blockedList" style="margin-top:8px;"></div>
+    </div>
+
+    <div class="card">
+      <div style="font-weight:600; margin-bottom:8px;">📊 Bugungi faollik</div>
+      <div id="statsList" style="font-size:13px; color:var(--muted);">Hali ma'lumot yo'q.</div>
+    </div>
   </div>
 
   <!-- Tab 3: Alert & Keyboard -->
@@ -97,6 +115,11 @@
       <div style="font-weight:600; margin-bottom:8px;">💬 Ekranga xabar chiqarish</div>
       <textarea id="alertText" rows="2" placeholder="Masalan: Noutbukdan tur!"></textarea>
       <button class="btn primary" style="width:100%;" onclick="sendAlert()">📢 Ekranga chiqarish</button>
+    </div>
+    <div class="card">
+      <div style="font-weight:600; margin-bottom:8px;">🗣 Ovozli ogohlantirish (karnaydan)</div>
+      <input id="sayText" type="text" placeholder="Inglizcha matn (masalan: Do not touch my laptop)" />
+      <button class="btn primary" style="width:100%;" onclick="sendSay()">🔊 Ovoz chiqarish</button>
     </div>
     <div class="card">
       <div style="font-weight:600; margin-bottom:8px;">⌨️ Faol oynaga matn yozish</div>
@@ -128,6 +151,7 @@
 
     const initData = tg.initData || "";
     let liveOn = true;
+    let viewMode = "screen";
     let screenTimer = null;
     let statusTimer = null;
     let screenBusy = false;
@@ -159,11 +183,18 @@
       if (name === "apps") refreshStatus();
     }
 
-    async function refreshScreen() {
+    function setViewMode(mode) {
+      viewMode = mode;
+      document.getElementById("modeScreen").classList.toggle("primary", mode === "screen");
+      document.getElementById("modeCamera").classList.toggle("primary", mode === "camera");
+      refreshMedia();
+    }
+
+    async function refreshMedia() {
       if (screenBusy) return;
       screenBusy = true;
       try {
-        const res = await api("/api/screen");
+        const res = await api(viewMode === "camera" ? "/api/camera" : "/api/screen");
         const blob = await res.blob();
         const url = URL.createObjectURL(blob);
         const img = document.getElementById("screenImg");
@@ -172,9 +203,14 @@
         img.dataset.objUrl = url;
         if (oldUrl) URL.revokeObjectURL(oldUrl);
       } catch (e) {
+        if (viewMode === "camera") showToast("📷 Kamera band yoki topilmadi");
       } finally {
         screenBusy = false;
       }
+    }
+
+    function refreshScreen() {
+      refreshMedia();
     }
 
     async function refreshStatus() {
@@ -199,10 +235,32 @@
               <div class="app-name">${escapeHtml(app.name)}</div>
               <div class="app-title">${escapeHtml(app.title)}</div>
             </div>
-            <button class="kill-btn" onclick="killApp(${app.pid})">❌ Yopish</button>
+            <div style="display:flex; gap:6px;">
+              <button class="kill-btn" onclick="killApp(${app.pid})">❌ Yopish</button>
+              <button class="kill-btn" onclick="quickBlock('${escapeHtml(app.name)}')">⛔</button>
+            </div>
           `;
           list.appendChild(item);
         });
+
+        const blk = document.getElementById("blockedList");
+        blk.innerHTML = "";
+        (data.blocked || []).forEach(name => {
+          const row = document.createElement("div");
+          row.className = "app-item";
+          row.innerHTML = `
+            <div class="app-name">⛔ ${escapeHtml(name)}</div>
+            <button class="kill-btn" style="border-color:var(--border); background:var(--bg); color:var(--text);" onclick="removeBlock('${escapeHtml(name)}')">O'chirish</button>
+          `;
+          blk.appendChild(row);
+        });
+
+        const st = document.getElementById("statsList");
+        if (data.stats && data.stats.length) {
+          st.innerHTML = data.stats.map(s => `<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--border);"><span>${escapeHtml(s.name)}</span><b>${escapeHtml(s.label)}</b></div>`).join("");
+        } else {
+          st.textContent = "Hali ma'lumot yo'q.";
+        }
       } catch (e) {}
     }
 
@@ -292,6 +350,37 @@
       await api("/api/alert", { method: "POST", body: { text } });
       el.value = "";
       showToast("📢 Xabar ekranga chiqarildi");
+    }
+
+    async function sendSay() {
+      const el = document.getElementById("sayText");
+      const text = el.value.trim();
+      if (!text) return;
+      await api("/api/say", { method: "POST", body: { text } });
+      el.value = "";
+      showToast("🔊 Ovoz chiqarildi");
+    }
+
+    async function addBlock() {
+      const el = document.getElementById("blockInput");
+      const name = el.value.trim();
+      if (!name) return;
+      await api("/api/block", { method: "POST", body: { name } });
+      el.value = "";
+      showToast("⛔ Bloklandi: " + name);
+      refreshStatus();
+    }
+
+    async function quickBlock(name) {
+      await api("/api/block", { method: "POST", body: { name } });
+      showToast("⛔ Bloklandi: " + name);
+      refreshStatus();
+    }
+
+    async function removeBlock(name) {
+      await api("/api/unblock", { method: "POST", body: { name } });
+      showToast("✅ Blokdan chiqarildi: " + name);
+      refreshStatus();
     }
 
     async function sendText(enter) {

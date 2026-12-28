@@ -17,8 +17,9 @@ from aiogram import F, Router
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message, WebAppInfo
 
 import admin
+import himoya
 import kuzatuv
-from config import ADMIN_ID, BOT_TOKEN
+from config import ADMIN_ID, BOT_TOKEN, CF_TUNNEL_TOKEN, MINI_APP_URL
 from keyboards import MINI_APP
 
 router = Router()
@@ -94,17 +95,32 @@ async def handle_status(request: web.Request) -> web.Response:
     royxat = await asyncio.to_thread(kuzatuv.ochiq_ilovalar)
     bat = psutil.sensors_battery()
     eni, boyi = pyautogui.size()
+    stats = sorted(himoya.bugungi_faollik().items(), key=lambda x: x[1], reverse=True)[:10]
 
     return web.json_response(
         {
             "active": {"pid": faol[0], "name": faol[1], "title": faol[2]} if faol else None,
             "apps": [{"pid": p, "name": n, "title": t} for p, n, t in royxat[:15]],
+            "blocked": himoya.bloklanganlar(),
+            "stats": [{"name": n, "seconds": s, "label": himoya.format_vaqt(s)} for n, s in stats],
             "cpu": psutil.cpu_percent(interval=None),
             "ram": psutil.virtual_memory().percent,
             "battery": bat.percent if bat else None,
             "plugged": bat.power_plugged if bat else None,
             "screen": {"width": eni, "height": boyi},
         }
+    )
+
+
+async def handle_camera(request: web.Request) -> web.Response:
+    _auth_or_401(request)
+    data = await asyncio.to_thread(admin.kadr_ol)
+    if not data:
+        raise web.HTTPServiceUnavailable(text="Camera unavailable")
+    return web.Response(
+        body=data,
+        content_type="image/jpeg",
+        headers={"Cache-Control": "no-store"},
     )
 
 
@@ -181,6 +197,43 @@ async def handle_kill(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "message": msg})
 
 
+async def handle_say(request: web.Request) -> web.Response:
+    _auth_or_401(request)
+    body = await request.json()
+    text = str(body.get("text", "")).strip()
+    if not text:
+        raise web.HTTPBadRequest(text="Empty text")
+    skript = (
+        "Add-Type -AssemblyName System.Speech; "
+        "(New-Object System.Speech.Synthesis.SpeechSynthesizer).Speak($env:MATN)"
+    )
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    subprocess.Popen(
+        ["powershell", "-NoProfile", "-Command", skript],
+        env={**os.environ, "MATN": text[:300]},
+        creationflags=flags,
+    )
+    return web.json_response({"ok": True})
+
+
+async def handle_block(request: web.Request) -> web.Response:
+    _auth_or_401(request)
+    body = await request.json()
+    name = str(body.get("name", "")).strip()
+    if not name:
+        raise web.HTTPBadRequest(text="Empty name")
+    return web.json_response({"ok": True, "blocked": himoya.blok_qosh(name)})
+
+
+async def handle_unblock(request: web.Request) -> web.Response:
+    _auth_or_401(request)
+    body = await request.json()
+    name = str(body.get("name", "")).strip()
+    if not name:
+        raise web.HTTPBadRequest(text="Empty name")
+    return web.json_response({"ok": True, "blocked": himoya.blok_ochir(name)})
+
+
 async def _start_tunnel(port: int):
     global TUNNEL_URL, _tunnel_proc
     if not CLOUDFLARED.exists():
@@ -189,6 +242,22 @@ async def _start_tunnel(port: int):
 
     pattern = re.compile(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com")
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+    if CF_TUNNEL_TOKEN and MINI_APP_URL:
+        while True:
+            TUNNEL_URL = MINI_APP_URL
+            _tunnel_proc = await asyncio.create_subprocess_exec(
+                str(CLOUDFLARED),
+                "tunnel",
+                "run",
+                "--token",
+                CF_TUNNEL_TOKEN,
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.DEVNULL,
+                creationflags=flags,
+            )
+            await _tunnel_proc.wait()
+            await asyncio.sleep(3)
 
     while True:
         TUNNEL_URL = None
@@ -227,11 +296,15 @@ async def start_webapp(port: int = 8765):
     app = web.Application()
     app.router.add_get("/", handle_index)
     app.router.add_get("/api/screen", handle_screen)
+    app.router.add_get("/api/camera", handle_camera)
     app.router.add_get("/api/status", handle_status)
     app.router.add_post("/api/mouse", handle_mouse)
     app.router.add_post("/api/key", handle_key)
     app.router.add_post("/api/alert", handle_alert)
+    app.router.add_post("/api/say", handle_say)
     app.router.add_post("/api/kill", handle_kill)
+    app.router.add_post("/api/block", handle_block)
+    app.router.add_post("/api/unblock", handle_unblock)
 
     _runner = web.AppRunner(app)
     await _runner.setup()

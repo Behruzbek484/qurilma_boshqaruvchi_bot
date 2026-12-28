@@ -25,3 +25,5 @@ if not BOT_TOKEN or not _admin_raw.isdigit() or not BOT_PIN:
     )
 
 ADMIN_ID = int(_admin_raw)
+CF_TUNNEL_TOKEN = os.getenv("CF_TUNNEL_TOKEN", "").strip()
+MINI_APP_URL = os.getenv("MINI_APP_URL", "").strip()
