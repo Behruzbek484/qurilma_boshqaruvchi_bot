@@ -109,10 +109,11 @@ async def xabar_va_selfie(bot: Bot, sarlavha: str):
 
 
 async def _himoya_oqimi(bot: Bot):
-    await asyncio.sleep(5)
+    await asyncio.sleep(8)
     await xabar_va_selfie(bot, "🔓 Noutbuk yoqildi / bot ishga tushdi")
 
     oxirgi_ochiq = _ekran_ochiqmi()
+    oxirgi_selfie_vaqti = asyncio.get_running_loop().time()
     bugun = datetime.now().strftime("%Y-%m-%d")
     faollik = bugungi_faollik()
     saqlash_hisob = 0
@@ -120,14 +121,16 @@ async def _himoya_oqimi(bot: Bot):
 
     while True:
         try:
+            hozir = asyncio.get_running_loop().time()
             hozirgi_sana = datetime.now().strftime("%Y-%m-%d")
             if hozirgi_sana != bugun:
                 bugun = hozirgi_sana
                 faollik = {}
 
-            # 1. Blokdan ochilishni aniqlash
+            # 1. Blokdan ochilishni aniqlash (kamida 60s oraliq bilan)
             ochiq = _ekran_ochiqmi()
-            if ochiq and not oxirgi_ochiq:
+            if ochiq and not oxirgi_ochiq and (hozir - oxirgi_selfie_vaqti > 60):
+                oxirgi_selfie_vaqti = hozir
                 await xabar_va_selfie(bot, "🔓 Noutbuk blokdan ochildi")
             oxirgi_ochiq = ochiq
 
@@ -139,8 +142,7 @@ async def _himoya_oqimi(bot: Bot):
                     if nom in qora and p.info["pid"] != os.getpid():
                         try:
                             p.terminate()
-                            hozir = asyncio.get_running_loop().time()
-                            if hozir - oxirgi_ogohlantirish.get(nom, 0) > 10:
+                            if hozir - oxirgi_ogohlantirish.get(nom, 0) > 15:
                                 oxirgi_ogohlantirish[nom] = hozir
                                 await bot.send_message(
                                     ADMIN_ID,
@@ -154,16 +156,16 @@ async def _himoya_oqimi(bot: Bot):
                 faol = await asyncio.to_thread(kuzatuv.faol_ilova)
                 if faol:
                     _, ilova_nomi, _ = faol
-                    faollik[ilova_nomi] = faollik.get(ilova_nomi, 0) + 3
+                    faollik[ilova_nomi] = faollik.get(ilova_nomi, 0) + 5
 
             saqlash_hisob += 1
-            if saqlash_hisob >= 10:
+            if saqlash_hisob >= 6:
                 saqlash_hisob = 0
                 _faollik_saqla(bugun, faollik)
         except Exception as e:
             logging.warning("Himoya oqimida xato: %s", e)
 
-        await asyncio.sleep(3)
+        await asyncio.sleep(5)
 
 
 def start_himoya(bot: Bot):

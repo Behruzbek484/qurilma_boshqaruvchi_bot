@@ -1,4 +1,5 @@
 import asyncio
+import ctypes
 import hashlib
 import hmac
 import json
@@ -6,6 +7,7 @@ import logging
 import os
 import re
 import subprocess
+from ctypes import wintypes
 from pathlib import Path
 from urllib.parse import parse_qsl
 
@@ -19,8 +21,49 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message, W
 import admin
 import himoya
 import kuzatuv
+import qoshimcha
 from config import ADMIN_ID, BOT_TOKEN, CF_TUNNEL_TOKEN, MINI_APP_URL
 from keyboards import MINI_APP
+
+_user32 = ctypes.windll.user32
+_MOUSEEVENTF_LEFTDOWN = 0x0002
+_MOUSEEVENTF_LEFTUP = 0x0004
+_MOUSEEVENTF_RIGHTDOWN = 0x0008
+_MOUSEEVENTF_RIGHTUP = 0x0010
+_MOUSEEVENTF_WHEEL = 0x0800
+
+
+def _tez_sichqoncha(action: str, body: dict):
+    pt = wintypes.POINT()
+    if action == "move":
+        dx = max(-200, min(200, int(body.get("dx", 0))))
+        dy = max(-200, min(200, int(body.get("dy", 0))))
+        _user32.GetCursorPos(ctypes.byref(pt))
+        _user32.SetCursorPos(pt.x + dx, pt.y + dy)
+    elif action == "click_at":
+        rx = float(body.get("rx", 0))
+        ry = float(body.get("ry", 0))
+        if 0.0 <= rx <= 1.0 and 0.0 <= ry <= 1.0:
+            eni = _user32.GetSystemMetrics(0)
+            boyi = _user32.GetSystemMetrics(1)
+            x = max(0, min(eni - 1, int(rx * eni)))
+            y = max(0, min(boyi - 1, int(ry * boyi)))
+            _user32.SetCursorPos(x, y)
+            _user32.mouse_event(_MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
+            _user32.mouse_event(_MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+    elif action == "click":
+        _user32.mouse_event(_MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
+        _user32.mouse_event(_MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+    elif action == "double":
+        for _ in range(2):
+            _user32.mouse_event(_MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
+            _user32.mouse_event(_MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+    elif action == "right":
+        _user32.mouse_event(_MOUSEEVENTF_RIGHTDOWN, 0, 0, 0, 0)
+        _user32.mouse_event(_MOUSEEVENTF_RIGHTUP, 0, 0, 0, 0)
+    elif action == "scroll":
+        delta = max(-1000, min(1000, int(body.get("delta", 0))))
+        _user32.mouse_event(_MOUSEEVENTF_WHEEL, 0, 0, delta, 0)
 
 router = Router()
 router.message.filter(F.from_user.id == ADMIN_ID, lambda message: admin.OCHIQ)
@@ -126,34 +169,15 @@ async def handle_camera(request: web.Request) -> web.Response:
 
 async def handle_mouse(request: web.Request) -> web.Response:
     _auth_or_401(request)
-    body = await request.json()
-    action = body.get("action")
-
-    if action == "move":
-        dx = max(-200, min(200, int(body.get("dx", 0))))
-        dy = max(-200, min(200, int(body.get("dy", 0))))
-        await asyncio.to_thread(pyautogui.moveRel, dx, dy)
-    elif action == "click_at":
-        rx = float(body.get("rx", 0))
-        ry = float(body.get("ry", 0))
-        if 0.0 <= rx <= 1.0 and 0.0 <= ry <= 1.0:
-            eni, boyi = pyautogui.size()
-            x = max(0, min(eni - 1, int(rx * eni)))
-            y = max(0, min(boyi - 1, int(ry * boyi)))
-            await asyncio.to_thread(pyautogui.click, x, y)
-    elif action == "click":
-        await asyncio.to_thread(pyautogui.click)
-    elif action == "double":
-        await asyncio.to_thread(pyautogui.doubleClick)
-    elif action == "right":
-        await asyncio.to_thread(pyautogui.rightClick)
-    elif action == "scroll":
-        delta = max(-1000, min(1000, int(body.get("delta", 0))))
-        await asyncio.to_thread(pyautogui.scroll, delta)
-    else:
-        raise web.HTTPBadRequest(text="Unknown action")
-
-    return web.json_response({"ok": True})
+    try:
+        body = await request.json()
+        action = body.get("action")
+        if action not in {"move", "click_at", "click", "double", "right", "scroll"}:
+            return web.json_response({"ok": False, "error": "Unknown action"}, status=400)
+        _tez_sichqoncha(action, body)
+        return web.json_response({"ok": True})
+    except Exception as e:
+        return web.json_response({"ok": False, "error": str(e)}, status=500)
 
 
 async def handle_key(request: web.Request) -> web.Response:
@@ -202,17 +226,11 @@ async def handle_say(request: web.Request) -> web.Response:
     body = await request.json()
     text = str(body.get("text", "")).strip()
     if not text:
-        raise web.HTTPBadRequest(text="Empty text")
-    skript = (
-        "Add-Type -AssemblyName System.Speech; "
-        "(New-Object System.Speech.Synthesis.SpeechSynthesizer).Speak($env:MATN)"
-    )
-    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    subprocess.Popen(
-        ["powershell", "-NoProfile", "-Command", skript],
-        env={**os.environ, "MATN": text[:300]},
-        creationflags=flags,
-    )
+        return web.json_response({"ok": False, "error": "Empty text"}, status=400)
+    voice = str(body.get("voice", "uz-UZ-SardorNeural"))
+    if voice not in {"uz-UZ-SardorNeural", "uz-UZ-MadinaNeural"}:
+        voice = "uz-UZ-SardorNeural"
+    asyncio.create_task(qoshimcha.ovoz_chiqar(text, voice))
     return web.json_response({"ok": True})
 
 

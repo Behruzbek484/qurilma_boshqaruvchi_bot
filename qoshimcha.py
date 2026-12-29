@@ -1,4 +1,5 @@
 import asyncio
+import ctypes
 import io
 import os
 import secrets
@@ -6,9 +7,12 @@ import shutil
 import socket
 import string
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 from urllib.parse import quote_plus
+
+import edge_tts
 
 import psutil
 import pyautogui
@@ -33,7 +37,7 @@ YORDAM_MATNI = (
     "jarayon - eng ko'p RAM yeyayotgan dasturlar\n"
     "kill nom.exe - dasturni yopish\n"
     "yt qidiruv - YouTube'dan qidirish\n"
-    "say matn - noutbuk ovoz chiqarib o'qiydi (inglizcha)\n"
+    "say matn - noutbuk o'zbekcha ovoz chiqarib o'qiydi\n"
     "msg matn - ekranga xabar chiqaradi\n"
     "copy matn - buferga nusxalaydi\n"
     "gif 5 - ekranni 5 soniya yozib oladi\n"
@@ -149,17 +153,50 @@ async def youtube(message: Message):
     await message.answer("▶️ YouTube ochildi.")
 
 
+def _mp3_ijro_et(yol: str):
+    winmm = ctypes.windll.winmm
+    alias = f"bot_tts_{int(time.time() * 1000)}"
+    try:
+        winmm.mciSendStringW(f'open "{yol}" type mpegvideo alias {alias}', None, 0, None)
+        winmm.mciSendStringW(f"play {alias} wait", None, 0, None)
+    finally:
+        winmm.mciSendStringW(f"close {alias}", None, 0, None)
+        try:
+            os.remove(yol)
+        except OSError:
+            pass
+
+
+async def ovoz_chiqar(matn: str, ovoz: str = "uz-UZ-SardorNeural"):
+    matn = matn.strip()[:500]
+    if not matn:
+        return
+    try:
+        fd, yol = tempfile.mkstemp(suffix=".mp3")
+        os.close(fd)
+        await edge_tts.Communicate(matn, ovoz).save(yol)
+        await asyncio.to_thread(_mp3_ijro_et, yol)
+    except Exception:
+        skript = (
+            "Add-Type -AssemblyName System.Speech; "
+            "(New-Object System.Speech.Synthesis.SpeechSynthesizer).Speak($env:MATN)"
+        )
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        subprocess.Popen(
+            ["powershell", "-NoProfile", "-Command", skript],
+            env={**os.environ, "MATN": matn},
+            creationflags=flags,
+        )
+
+
 @router.message(buyruq("say"))
 async def gapir(message: Message):
-    skript = (
-        "Add-Type -AssemblyName System.Speech; "
-        "(New-Object System.Speech.Synthesis.SpeechSynthesizer).Speak($env:MATN)"
-    )
-    subprocess.Popen(
-        ["powershell", "-NoProfile", "-Command", skript],
-        env={**os.environ, "MATN": qiymat(message)},
-    )
-    await message.answer("🗣 O'qilmoqda...")
+    matn = qiymat(message)
+    if not matn:
+        await message.answer("⚠️ Masalan: say Noutbukga tegma")
+        return
+    asyncio.create_task(ovoz_chiqar(matn))
+    await message.answer("🗣 O'zbekcha o'qilmoqda...")
 
 
 @router.message(buyruq("msg"))

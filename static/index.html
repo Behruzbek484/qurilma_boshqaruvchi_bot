@@ -117,9 +117,12 @@
       <button class="btn primary" style="width:100%;" onclick="sendAlert()">📢 Ekranga chiqarish</button>
     </div>
     <div class="card">
-      <div style="font-weight:600; margin-bottom:8px;">🗣 Ovozli ogohlantirish (karnaydan)</div>
-      <input id="sayText" type="text" placeholder="Inglizcha matn (masalan: Do not touch my laptop)" />
-      <button class="btn primary" style="width:100%;" onclick="sendSay()">🔊 Ovoz chiqarish</button>
+      <div style="font-weight:600; margin-bottom:8px;">🗣 O'zbekcha ovozli ogohlantirish</div>
+      <input id="sayText" type="text" placeholder="O'zbekcha matn (masalan: Noutbukga tegma!)" />
+      <div class="row">
+        <button class="btn primary" onclick="sendSay('uz-UZ-SardorNeural')">🔊 Erkak ovoz</button>
+        <button class="btn" onclick="sendSay('uz-UZ-MadinaNeural')">🔊 Ayol ovoz</button>
+      </div>
     </div>
     <div class="card">
       <div style="font-weight:600; margin-bottom:8px;">⌨️ Faol oynaga matn yozish</div>
@@ -352,13 +355,13 @@
       showToast("📢 Xabar ekranga chiqarildi");
     }
 
-    async function sendSay() {
+    async function sendSay(voice) {
       const el = document.getElementById("sayText");
       const text = el.value.trim();
       if (!text) return;
-      await api("/api/say", { method: "POST", body: { text } });
+      await api("/api/say", { method: "POST", body: { text, voice } });
       el.value = "";
-      showToast("🔊 Ovoz chiqarildi");
+      showToast("🔊 O'zbekcha ovoz chiqarilmoqda");
     }
 
     async function addBlock() {
@@ -399,8 +402,8 @@
 
     refreshScreen();
     refreshStatus();
-    screenTimer = setInterval(() => { if (liveOn) refreshScreen(); }, 2000);
-    statusTimer = setInterval(refreshStatus, 4000);
+    screenTimer = setInterval(() => { if (liveOn) refreshScreen(); }, 2500);
+    statusTimer = setInterval(refreshStatus, 8000);
   </script>
 </body>
 </html>

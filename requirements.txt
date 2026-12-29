@@ -4,3 +4,4 @@ pyautogui
 pyperclip
 Pillow
 psutil
+edge-tts

@@ -1,8 +1,14 @@
 import asyncio
 import logging
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
 
+import pyautogui
 from aiogram import Bot, Dispatcher
 from aiogram.types import BotCommand, BotCommandScopeChat, MenuButtonWebApp, WebAppInfo
+
+pyautogui.PAUSE = 0
+pyautogui.FAILSAFE = False
 
 import admin
 import avto
@@ -49,17 +55,38 @@ async def set_commands():
 
 
 async def main():
-    await bot.delete_webhook()
+    while True:
+        try:
+            await bot.delete_webhook()
+            break
+        except Exception as e:
+            logging.warning("Telegramga ulanish kutilmoqda: %s", e)
+            await asyncio.sleep(5)
+
     await set_commands()
     await webapp.start_webapp()
     himoya.start_himoya(bot)
     try:
-        await dp.start_polling(bot)
+        while True:
+            try:
+                await dp.start_polling(bot)
+                break
+            except Exception as e:
+                logging.error("Polling xatosi, 5 soniyada qayta ulanadi: %s", e)
+                await asyncio.sleep(5)
     finally:
         himoya.stop_himoya()
         await webapp.stop_webapp()
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO)
+    log_path = Path(__file__).resolve().parent / "bot.log"
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+        handlers=[
+            RotatingFileHandler(log_path, maxBytes=1_000_000, backupCount=2, encoding="utf-8"),
+            logging.StreamHandler(),
+        ],
+    )
     asyncio.run(main())

@@ -51,7 +51,7 @@ router = Router()
 router.message.filter(F.from_user.id == ADMIN_ID)
 router.callback_query.filter(F.from_user.id == ADMIN_ID)
 SOROVLAR = []
-LIMIT = 25
+LIMIT = 120
 OYNA = 60
 
 class RateLimitMiddleware(BaseMiddleware):
