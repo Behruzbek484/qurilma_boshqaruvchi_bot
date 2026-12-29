@@ -64,11 +64,26 @@
     <div class="screen-wrap">
       <img id="screenImg" alt="Ekran yuklanmoqda..." />
     </div>
-    <div id="phoneControls" class="row" style="display:none;">
-      <button class="btn" onclick="phoneKey(4)">🔙 Orqaga</button>
-      <button class="btn primary" onclick="phoneKey(3)">🏠 Home</button>
-      <button class="btn" onclick="phoneKey(187)">🗂 Oynalar</button>
-      <button class="btn" onclick="phoneKey(26)">🔒 Quvvat</button>
+    <div id="phoneControls" style="display:none;">
+      <div class="row">
+        <button class="btn" onclick="phoneKey(4)">🔙 Orqaga</button>
+        <button class="btn primary" onclick="phoneKey(3)">🏠 Home</button>
+        <button class="btn" onclick="phoneKey(187)">🗂 Oynalar</button>
+        <button class="btn danger" onclick="phoneKey(26)">🔒 Qulf</button>
+      </div>
+      <div class="row">
+        <button class="btn" onclick="phoneSwipe('left')">⬅️</button>
+        <button class="btn" onclick="phoneSwipe('up')">⬆️</button>
+        <button class="btn" onclick="phoneSwipe('down')">⬇️</button>
+        <button class="btn" onclick="phoneSwipe('right')">➡️</button>
+      </div>
+      <div class="row">
+        <button class="btn" onclick="phoneCmd({action:'volume',dir:'down'})">🔉 -</button>
+        <button class="btn" onclick="phoneCmd({action:'volume',dir:'up'})">🔊 +</button>
+        <button class="btn" onclick="phoneCmd({action:'media',actionName:'play_pause'})">⏯</button>
+        <button class="btn" onclick="phoneKey(901)">🔔 Parda</button>
+        <button class="btn danger" onclick="phoneCmd({action:'alarm'})">🚨 Signal</button>
+      </div>
     </div>
     <div class="row">
       <button class="btn primary" id="liveToggle">⏸ Live: 2s</button>
@@ -198,7 +213,7 @@
       document.getElementById("modeScreen").classList.toggle("primary", mode === "screen");
       document.getElementById("modeCamera").classList.toggle("primary", mode === "camera");
       document.getElementById("modePhone").classList.toggle("primary", mode === "phone");
-      document.getElementById("phoneControls").style.display = mode === "phone" ? "flex" : "none";
+      document.getElementById("phoneControls").style.display = mode === "phone" ? "block" : "none";
       refreshMedia();
     }
 
@@ -299,6 +314,18 @@
     async function phoneKey(keycode) {
       await api("/api/phone/action", { method: "POST", body: { action: "key", keycode } });
       showToast("📲 Bajarildi");
+      setTimeout(refreshMedia, 400);
+    }
+
+    async function phoneSwipe(dir) {
+      await api("/api/phone/action", { method: "POST", body: { action: "swipe", dir } });
+      showToast("📲 Surildi");
+      setTimeout(refreshMedia, 400);
+    }
+
+    async function phoneCmd(body) {
+      await api("/api/phone/action", { method: "POST", body });
+      showToast("📲 Yuborildi");
       setTimeout(refreshMedia, 400);
     }
 

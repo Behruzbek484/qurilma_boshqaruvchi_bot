@@ -188,12 +188,15 @@ async def handle_phone_action(request: web.Request) -> web.Response:
     if action == "tap":
         rx = float(body.get("rx", 0))
         ry = float(body.get("ry", 0))
-        await telefon.agent_yoki_adb_bos(rx, ry)
+        await telefon.agent_yoki_adb_bos(rx, ry, bool(body.get("long", False)))
     elif action == "key":
         await telefon.agent_yoki_adb_tugma(int(body.get("keycode", 3)))
     elif action == "swipe":
-        dy = int(body.get("dy", -400))
-        await telefon.agent_yoki_adb_sur(dy)
+        await telefon.agent_yoki_adb_sur(int(body.get("dy", -400)), str(body.get("dir", "")))
+    elif action in {"volume", "media", "vibrate", "alarm", "toast", "say", "open_url"}:
+        payload = dict(body)
+        payload["cmd"] = action
+        await telefon.agent_buyruq(payload)
     else:
         return web.json_response({"ok": False, "error": "Unknown phone action"}, status=400)
     return web.json_response({"ok": True})

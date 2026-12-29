@@ -15,6 +15,7 @@ from aiogram.types import (
 import admin
 from config import ADMIN_ID
 from keyboards import TELEFON
+from qoshimcha import buyruq, qiymat
 
 router = Router()
 router.message.filter(F.from_user.id == ADMIN_ID, lambda message: admin.OCHIQ)
@@ -26,16 +27,31 @@ _ws_pending: dict[str, asyncio.Future] = {}
 TELEFON_PULT = InlineKeyboardMarkup(
     inline_keyboard=[
         [
-            InlineKeyboardButton(text="📸 Telefon ekrani", callback_data="ph_screen"),
+            InlineKeyboardButton(text="📸 Ekran", callback_data="ph_screen"),
             InlineKeyboardButton(text="🔋 Holat", callback_data="ph_info"),
+            InlineKeyboardButton(text="🚨 Signal", callback_data="ph_cmd_alarm"),
         ],
         [
             InlineKeyboardButton(text="🔙 Orqaga", callback_data="ph_key_4"),
-            InlineKeyboardButton(text="🏠 Bosh ekran", callback_data="ph_key_3"),
+            InlineKeyboardButton(text="🏠 Home", callback_data="ph_key_3"),
             InlineKeyboardButton(text="🗂 Oynalar", callback_data="ph_key_187"),
         ],
         [
-            InlineKeyboardButton(text="🔒 Quvvat", callback_data="ph_key_26"),
+            InlineKeyboardButton(text="⬅️", callback_data="ph_sw_left"),
+            InlineKeyboardButton(text="⬆️", callback_data="ph_sw_up"),
+            InlineKeyboardButton(text="⬇️", callback_data="ph_sw_down"),
+            InlineKeyboardButton(text="➡️", callback_data="ph_sw_right"),
+        ],
+        [
+            InlineKeyboardButton(text="🔉 -", callback_data="ph_vol_down"),
+            InlineKeyboardButton(text="🔊 +", callback_data="ph_vol_up"),
+            InlineKeyboardButton(text="⏯ Media", callback_data="ph_med_play_pause"),
+            InlineKeyboardButton(text="🔒 Qulf", callback_data="ph_key_26"),
+        ],
+        [
+            InlineKeyboardButton(text="🔔 Parda", callback_data="ph_key_901"),
+            InlineKeyboardButton(text="⚙️ Tez menyu", callback_data="ph_key_902"),
+            InlineKeyboardButton(text="📳 Vibratsiya", callback_data="ph_cmd_vibrate"),
         ],
     ]
 )
@@ -85,22 +101,34 @@ async def agent_ekran_yoki_adb() -> bytes | None:
     return None
 
 
-async def agent_yoki_adb_bos(rx: float, ry: float):
-    await _ws_cmd({"cmd": "tap", "rx": rx, "ry": ry}, timeout=3.0)
+async def agent_yoki_adb_bos(rx: float, ry: float, long_press: bool = False):
+    await _ws_cmd({"cmd": "tap", "rx": rx, "ry": ry, "long": long_press}, timeout=3.0)
 
 
 async def agent_yoki_adb_tugma(keycode: int):
     await _ws_cmd({"cmd": "key", "keycode": keycode}, timeout=3.0)
 
 
-async def agent_yoki_adb_sur(dy: int):
-    await _ws_cmd({"cmd": "swipe", "dy": dy}, timeout=3.0)
+async def agent_yoki_adb_sur(dy: int = -400, direction: str = ""):
+    payload = {"cmd": "swipe", "dy": dy}
+    if direction:
+        payload["dir"] = direction
+    await _ws_cmd(payload, timeout=3.0)
+
+
+async def agent_buyruq(payload: dict) -> dict | None:
+    return await _ws_cmd(payload, timeout=5.0)
 
 
 async def agent_holati() -> str | None:
     res = await _ws_cmd({"cmd": "info"}, timeout=5.0)
     if res:
-        return f"📲 Qurilma: {res.get('model', 'Android')}\n🔋 Batareya: {res.get('battery', '?')}%"
+        quvvat = "⚡ quvvatlanmoqda" if res.get("charging") else "batareyada"
+        return (
+            f"📲 {res.get('model', 'Android')} (Android {res.get('android', '?')})\n"
+            f"🔋 Batareya: {res.get('battery', '?')}% ({quvvat})\n"
+            f"🔊 Ovoz: {res.get('volume', '?')}"
+        )
     return None
 
 
@@ -117,14 +145,18 @@ async def telefon_menyu(message: Message):
         )
         return
     rasm = await agent_ekran_yoki_adb()
+    caption = (
+        f"{holat}\n\n"
+        "Buyruqlar: phone_msg, phone_say, phone_type, phone_url, phone_clip"
+    )
     if rasm:
         await message.answer_photo(
             BufferedInputFile(rasm, filename="phone.jpg"),
-            caption=holat,
+            caption=caption,
             reply_markup=TELEFON_PULT,
         )
     else:
-        await message.answer(holat, reply_markup=TELEFON_PULT)
+        await message.answer(caption, reply_markup=TELEFON_PULT)
 
 
 @router.callback_query(F.data == "ph_screen")
@@ -152,3 +184,80 @@ async def telefon_tugma_bos(call: CallbackQuery):
     kod = int(call.data.removeprefix("ph_key_"))
     await agent_yoki_adb_tugma(kod)
     await call.answer("✅")
+
+
+@router.callback_query(F.data.startswith("ph_sw_"))
+async def telefon_surish(call: CallbackQuery):
+    direction = call.data.removeprefix("ph_sw_")
+    await agent_yoki_adb_sur(direction=direction)
+    await call.answer("✅")
+
+
+@router.callback_query(F.data.startswith("ph_vol_"))
+async def telefon_ovoz(call: CallbackQuery):
+    direction = call.data.removeprefix("ph_vol_")
+    await agent_buyruq({"cmd": "volume", "dir": direction})
+    await call.answer("🔊")
+
+
+@router.callback_query(F.data.startswith("ph_med_"))
+async def telefon_media(call: CallbackQuery):
+    action = call.data.removeprefix("ph_med_")
+    await agent_buyruq({"cmd": "media", "action": action})
+    await call.answer("⏯")
+
+
+@router.callback_query(F.data.startswith("ph_cmd_"))
+async def telefon_tezkor(call: CallbackQuery):
+    cmd = call.data.removeprefix("ph_cmd_")
+    await agent_buyruq({"cmd": cmd})
+    await call.answer("✅ Yuborildi")
+
+
+@router.message(buyruq("phone_msg"))
+async def telefon_xabar(message: Message):
+    matn = qiymat(message)
+    if not matn:
+        await message.answer("⚠️ Masalan: phone_msg Salom!")
+        return
+    await agent_buyruq({"cmd": "toast", "text": matn})
+    await message.answer("💬 Telefonga chiqarildi.")
+
+
+@router.message(buyruq("phone_say"))
+async def telefon_gapir(message: Message):
+    matn = qiymat(message)
+    if not matn:
+        await message.answer("⚠️ Masalan: phone_say Telefonni qo'y")
+        return
+    await agent_buyruq({"cmd": "say", "text": matn})
+    await message.answer("🗣 Telefondan o'qilmoqda.")
+
+
+@router.message(buyruq("phone_type"))
+async def telefon_yoz(message: Message):
+    matn = qiymat(message)
+    if not matn:
+        await message.answer("⚠️ Masalan: phone_type salom")
+        return
+    res = await agent_buyruq({"cmd": "type", "text": matn})
+    await message.answer("⌨️ Yozildi." if res and res.get("ok") else "❌ Faol yozish maydoni topilmadi.")
+
+
+@router.message(buyruq("phone_url"))
+async def telefon_url(message: Message):
+    url = qiymat(message)
+    if not url:
+        await message.answer("⚠️ Masalan: phone_url https://youtube.com")
+        return
+    if not url.startswith(("http://", "https://")):
+        url = "https://" + url
+    await agent_buyruq({"cmd": "open_url", "url": url})
+    await message.answer("🌐 Telefonda ochildi.")
+
+
+@router.message(F.text.lower() == "phone_clip")
+async def telefon_bufer(message: Message):
+    res = await agent_buyruq({"cmd": "get_clip"})
+    txt = (res or {}).get("text", "").strip()
+    await message.answer(f"📋 Telefon buferi:\n{txt[:3000]}" if txt else "📋 Telefon buferi bo'sh.")
