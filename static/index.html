@@ -232,7 +232,11 @@
         if (oldUrl) URL.revokeObjectURL(oldUrl);
       } catch (e) {
         if (viewMode === "camera") showToast("📷 Kamera band yoki topilmadi");
-        if (viewMode === "phone") showToast("📲 Telefon ulanmagan (USB/Wi-Fi ADB kerak)");
+        if (viewMode === "phone") {
+          document.getElementById("screenImg").removeAttribute("src");
+          document.getElementById("screenImg").alt = "📲 Telefon ulanmagan (Nazorat Agent ilovasini ulang)";
+          showToast("📲 Telefon ulanmagan");
+        }
       } finally {
         screenBusy = false;
       }
