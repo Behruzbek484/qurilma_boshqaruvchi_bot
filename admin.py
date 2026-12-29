@@ -1,5 +1,6 @@
 import asyncio
 import io
+import json
 import platform
 import subprocess
 import time
@@ -54,10 +55,39 @@ SOROVLAR = []
 LIMIT = 120
 OYNA = 60
 
+HOLAT_FAYL = Path(__file__).resolve().parent / "holat.json"
+QULF_MUDDATI = 12 * 3600
+
+
+def _holat_oqish() -> float:
+    try:
+        if HOLAT_FAYL.exists():
+            data = json.loads(HOLAT_FAYL.read_text(encoding="utf-8"))
+            return float(data.get("ochiq_vaqt", 0))
+    except Exception:
+        pass
+    return 0.0
+
+
+def _holat_saqlash(vaqt: float):
+    try:
+        HOLAT_FAYL.write_text(json.dumps({"ochiq_vaqt": vaqt}), encoding="utf-8")
+    except Exception:
+        pass
+
+
+_OCHIQ_VAQTI = _holat_oqish()
+OCHIQ = (time.time() - _OCHIQ_VAQTI) < QULF_MUDDATI
+
+
 class RateLimitMiddleware(BaseMiddleware):
     async def __call__(self, handler, event, data):
-        global SOROVLAR
+        global SOROVLAR, OCHIQ
         hozir = time.time()
+        if OCHIQ and (hozir - _OCHIQ_VAQTI) >= QULF_MUDDATI:
+            OCHIQ = False
+            _holat_saqlash(0)
+
         SOROVLAR = [t for t in SOROVLAR if hozir - t < OYNA]
 
         if len(SOROVLAR) >= LIMIT:
@@ -68,25 +98,28 @@ class RateLimitMiddleware(BaseMiddleware):
 
 router.message.middleware(RateLimitMiddleware())
 
-OCHIQ = False
 
 @router.message(F.text == QULFLASH)
 async def qulflash(message: Message, state: FSMContext):
-    global OCHIQ
+    global OCHIQ, _OCHIQ_VAQTI
     OCHIQ = False
+    _OCHIQ_VAQTI = 0.0
+    _holat_saqlash(0)
     await state.clear()
     await message.answer("🔒 Tizim qulflandi.", reply_markup=ReplyKeyboardRemove())
 
 @router.message(lambda message: not OCHIQ)
 async def pin_tekshir(message: Message):
-    global OCHIQ
+    global OCHIQ, _OCHIQ_VAQTI
     if message.text == BOT_PIN:
         OCHIQ = True
+        _OCHIQ_VAQTI = time.time()
+        _holat_saqlash(_OCHIQ_VAQTI)
         try:
             await message.delete()
         except Exception:
             pass
-        await message.answer("🔓 Ruxsat berildi!", reply_markup=pc_menu)
+        await message.answer("🔓 Ruxsat berildi! (12 soat ochiq turadi)", reply_markup=pc_menu)
     else:
         await message.answer(
             "🔒 Tizim qulflangan. Kirish uchun PIN-kodni yozing:",
