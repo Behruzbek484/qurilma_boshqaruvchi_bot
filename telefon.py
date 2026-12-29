@@ -1,5 +1,7 @@
 import asyncio
+import base64
 import io
+import json
 import re
 import secrets
 import socket
@@ -30,6 +32,87 @@ router.callback_query.filter(F.from_user.id == ADMIN_ID, lambda call: admin.OCHI
 
 ADB_PATH = Path(__file__).resolve().parent / "platform-tools" / "adb.exe"
 _FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+_ws_agent = None
+_ws_pending: dict[str, asyncio.Future] = {}
+
+
+def set_ws_agent(ws):
+    global _ws_agent
+    _ws_agent = ws
+
+
+def clear_ws_agent(ws):
+    global _ws_agent
+    if _ws_agent is ws:
+        _ws_agent = None
+
+
+def handle_ws_reply(raw: str):
+    try:
+        data = json.loads(raw)
+        req_id = data.get("id")
+        if req_id and req_id in _ws_pending and not _ws_pending[req_id].done():
+            _ws_pending[req_id].set_result(data)
+    except Exception:
+        pass
+
+
+async def _ws_cmd(payload: dict, timeout: float = 8.0) -> dict | None:
+    if _ws_agent is None or _ws_agent.closed:
+        return None
+    req_id = secrets.token_hex(4)
+    payload["id"] = req_id
+    fut = asyncio.get_running_loop().create_future()
+    _ws_pending[req_id] = fut
+    try:
+        await _ws_agent.send_json(payload)
+        return await asyncio.wait_for(fut, timeout=timeout)
+    except Exception:
+        return None
+    finally:
+        _ws_pending.pop(req_id, None)
+
+
+async def agent_ekran_yoki_adb() -> bytes | None:
+    if _ws_agent is not None and not _ws_agent.closed:
+        res = await _ws_cmd({"cmd": "screen"}, timeout=10.0)
+        if res and res.get("image"):
+            return base64.b64decode(res["image"])
+    return await asyncio.to_thread(telefon_ekran_jpeg)
+
+
+async def agent_yoki_adb_bos(rx: float, ry: float):
+    if _ws_agent is not None and not _ws_agent.closed:
+        await _ws_cmd({"cmd": "tap", "rx": rx, "ry": ry}, timeout=3.0)
+        return
+    w, h = await asyncio.to_thread(telefon_olchami)
+    await asyncio.to_thread(telefon_bos, int(rx * w), int(ry * h))
+
+
+async def agent_yoki_adb_tugma(keycode: int):
+    if _ws_agent is not None and not _ws_agent.closed:
+        await _ws_cmd({"cmd": "key", "keycode": keycode}, timeout=3.0)
+        return
+    await asyncio.to_thread(telefon_tugma, keycode)
+
+
+async def agent_yoki_adb_sur(dy: int):
+    if _ws_agent is not None and not _ws_agent.closed:
+        await _ws_cmd({"cmd": "swipe", "dy": dy}, timeout=3.0)
+        return
+    w, h = await asyncio.to_thread(telefon_olchami)
+    await asyncio.to_thread(telefon_sur, w // 2, h // 2, w // 2, max(50, min(h - 50, h // 2 + dy)))
+
+
+async def agent_holati() -> str | None:
+    if _ws_agent is not None and not _ws_agent.closed:
+        res = await _ws_cmd({"cmd": "info"}, timeout=5.0)
+        if res:
+            return f"📲 Qurilma: {res.get('model', 'Android')} (APK)\n🔋 Batareya: {res.get('battery', '?')}%"
+    devs = await asyncio.to_thread(qurilmalar)
+    if devs:
+        return await asyncio.to_thread(telefon_holati)
+    return None
 
 TELEFON_PULT = InlineKeyboardMarkup(
     inline_keyboard=[
@@ -147,12 +230,13 @@ def telefon_matn(matn: str):
 
 @router.message(F.text == TELEFON)
 async def telefon_menyu(message: Message):
-    devs = await asyncio.to_thread(qurilmalar)
-    if not devs:
-        await message.answer(ULANISH_YOLLARI, reply_markup=ULASH_TUGMA)
+    holat = await agent_holati()
+    if not holat:
+        import webapp
+        url_info = f"\n\n🌐 APK Server URL: {webapp.TUNNEL_URL or 'kutilmoqda...'}"
+        await message.answer(ULANISH_YOLLARI + url_info, reply_markup=ULASH_TUGMA)
         return
-    holat = await asyncio.to_thread(telefon_holati)
-    rasm = await asyncio.to_thread(telefon_ekran_jpeg)
+    rasm = await agent_ekran_yoki_adb()
     if rasm:
         await message.answer_photo(
             BufferedInputFile(rasm, filename="phone.jpg"),
@@ -165,7 +249,7 @@ async def telefon_menyu(message: Message):
 
 @router.callback_query(F.data == "ph_screen")
 async def telefon_ekran_yubor(call: CallbackQuery):
-    rasm = await asyncio.to_thread(telefon_ekran_jpeg)
+    rasm = await agent_ekran_yoki_adb()
     if not rasm:
         await call.answer("❌ Telefon ulanmagan", show_alert=True)
         return
@@ -179,14 +263,14 @@ async def telefon_ekran_yubor(call: CallbackQuery):
 
 @router.callback_query(F.data == "ph_info")
 async def telefon_info(call: CallbackQuery):
-    holat = await asyncio.to_thread(telefon_holati)
+    holat = await agent_holati() or "❌ Telefon ulanmagan."
     await call.answer(holat, show_alert=True)
 
 
 @router.callback_query(F.data.startswith("ph_key_"))
 async def telefon_tugma_bos(call: CallbackQuery):
     kod = int(call.data.removeprefix("ph_key_"))
-    await asyncio.to_thread(telefon_tugma, kod)
+    await agent_yoki_adb_tugma(kod)
     await call.answer("✅")
 
 

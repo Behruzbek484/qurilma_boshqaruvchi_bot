@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import ctypes
 import hashlib
 import hmac
@@ -14,7 +15,7 @@ from urllib.parse import parse_qsl
 import psutil
 import pyautogui
 import pyperclip
-from aiohttp import web
+from aiohttp import WSMsgType, web
 from aiogram import F, Router
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message, WebAppInfo
 
@@ -23,7 +24,7 @@ import himoya
 import kuzatuv
 import qoshimcha
 import telefon
-from config import ADMIN_ID, BOT_TOKEN, CF_TUNNEL_TOKEN, MINI_APP_URL
+from config import ADMIN_ID, BOT_PIN, BOT_TOKEN, CF_TUNNEL_TOKEN, MINI_APP_URL
 from keyboards import MINI_APP
 
 _user32 = ctypes.windll.user32
@@ -170,7 +171,7 @@ async def handle_camera(request: web.Request) -> web.Response:
 
 async def handle_phone_screen(request: web.Request) -> web.Response:
     _auth_or_401(request)
-    data = await asyncio.to_thread(telefon.telefon_ekran_jpeg)
+    data = await telefon.agent_ekran_yoki_adb()
     if not data:
         raise web.HTTPServiceUnavailable(text="Phone not connected")
     return web.Response(
@@ -187,17 +188,35 @@ async def handle_phone_action(request: web.Request) -> web.Response:
     if action == "tap":
         rx = float(body.get("rx", 0))
         ry = float(body.get("ry", 0))
-        w, h = await asyncio.to_thread(telefon.telefon_olchami)
-        await asyncio.to_thread(telefon.telefon_bos, int(rx * w), int(ry * h))
+        await telefon.agent_yoki_adb_bos(rx, ry)
     elif action == "key":
-        await asyncio.to_thread(telefon.telefon_tugma, int(body.get("keycode", 3)))
+        await telefon.agent_yoki_adb_tugma(int(body.get("keycode", 3)))
     elif action == "swipe":
-        w, h = await asyncio.to_thread(telefon.telefon_olchami)
         dy = int(body.get("dy", -400))
-        await asyncio.to_thread(telefon.telefon_sur, w // 2, h // 2, w // 2, max(50, min(h - 50, h // 2 + dy)))
+        await telefon.agent_yoki_adb_sur(dy)
     else:
         return web.json_response({"ok": False, "error": "Unknown phone action"}, status=400)
     return web.json_response({"ok": True})
+
+
+async def handle_phone_ws(request: web.Request) -> web.WebSocketResponse:
+    pin = request.query.get("pin", "")
+    if pin != BOT_PIN:
+        raise web.HTTPUnauthorized(text="Bad PIN")
+    ws = web.WebSocketResponse(max_msg_size=10 * 1024 * 1024)
+    await ws.prepare(request)
+    telefon.set_ws_agent(ws)
+    logging.info("Android APK agent ulandi")
+    try:
+        async for msg in ws:
+            if msg.type == WSMsgType.TEXT:
+                telefon.handle_ws_reply(msg.data)
+            elif msg.type == WSMsgType.ERROR:
+                break
+    finally:
+        telefon.clear_ws_agent(ws)
+        logging.info("Android APK agent uzildi")
+    return ws
 
 
 async def handle_mouse(request: web.Request) -> web.Response:
@@ -350,6 +369,7 @@ async def start_webapp(port: int = 8765):
     app.router.add_get("/api/camera", handle_camera)
     app.router.add_get("/api/phone/screen", handle_phone_screen)
     app.router.add_post("/api/phone/action", handle_phone_action)
+    app.router.add_get("/ws/phone", handle_phone_ws)
     app.router.add_get("/api/status", handle_status)
     app.router.add_post("/api/mouse", handle_mouse)
     app.router.add_post("/api/key", handle_key)
