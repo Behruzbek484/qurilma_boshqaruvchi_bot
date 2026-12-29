@@ -59,9 +59,16 @@
     <div class="row">
       <button class="btn primary" id="modeScreen" onclick="setViewMode('screen')">🖥 Ekran</button>
       <button class="btn" id="modeCamera" onclick="setViewMode('camera')">📷 Kamera</button>
+      <button class="btn" id="modePhone" onclick="setViewMode('phone')">📲 Telefon</button>
     </div>
     <div class="screen-wrap">
       <img id="screenImg" alt="Ekran yuklanmoqda..." />
+    </div>
+    <div id="phoneControls" class="row" style="display:none;">
+      <button class="btn" onclick="phoneKey(4)">🔙 Orqaga</button>
+      <button class="btn primary" onclick="phoneKey(3)">🏠 Home</button>
+      <button class="btn" onclick="phoneKey(187)">🗂 Oynalar</button>
+      <button class="btn" onclick="phoneKey(26)">🔒 Quvvat</button>
     </div>
     <div class="row">
       <button class="btn primary" id="liveToggle">⏸ Live: 2s</button>
@@ -190,6 +197,8 @@
       viewMode = mode;
       document.getElementById("modeScreen").classList.toggle("primary", mode === "screen");
       document.getElementById("modeCamera").classList.toggle("primary", mode === "camera");
+      document.getElementById("modePhone").classList.toggle("primary", mode === "phone");
+      document.getElementById("phoneControls").style.display = mode === "phone" ? "flex" : "none";
       refreshMedia();
     }
 
@@ -197,7 +206,8 @@
       if (screenBusy) return;
       screenBusy = true;
       try {
-        const res = await api(viewMode === "camera" ? "/api/camera" : "/api/screen");
+        const endpoint = viewMode === "camera" ? "/api/camera" : (viewMode === "phone" ? "/api/phone/screen" : "/api/screen");
+        const res = await api(endpoint);
         const blob = await res.blob();
         const url = URL.createObjectURL(blob);
         const img = document.getElementById("screenImg");
@@ -207,6 +217,7 @@
         if (oldUrl) URL.revokeObjectURL(oldUrl);
       } catch (e) {
         if (viewMode === "camera") showToast("📷 Kamera band yoki topilmadi");
+        if (viewMode === "phone") showToast("📲 Telefon ulanmagan (USB/Wi-Fi ADB kerak)");
       } finally {
         screenBusy = false;
       }
@@ -275,10 +286,21 @@
       const rect = e.target.getBoundingClientRect();
       const rx = (e.clientX - rect.left) / rect.width;
       const ry = (e.clientY - rect.top) / rect.height;
-      await api("/api/mouse", { method: "POST", body: { action: "click_at", rx, ry } });
-      showToast("🖱 Bosildi");
-      setTimeout(refreshScreen, 350);
+      if (viewMode === "phone") {
+        await api("/api/phone/action", { method: "POST", body: { action: "tap", rx, ry } });
+        showToast("📲 Telefonda bosildi");
+      } else {
+        await api("/api/mouse", { method: "POST", body: { action: "click_at", rx, ry } });
+        showToast("🖱 Bosildi");
+      }
+      setTimeout(refreshMedia, 350);
     });
+
+    async function phoneKey(keycode) {
+      await api("/api/phone/action", { method: "POST", body: { action: "key", keycode } });
+      showToast("📲 Bajarildi");
+      setTimeout(refreshMedia, 400);
+    }
 
     document.getElementById("liveToggle").addEventListener("click", (e) => {
       liveOn = !liveOn;

@@ -22,6 +22,7 @@ import admin
 import himoya
 import kuzatuv
 import qoshimcha
+import telefon
 from config import ADMIN_ID, BOT_TOKEN, CF_TUNNEL_TOKEN, MINI_APP_URL
 from keyboards import MINI_APP
 
@@ -165,6 +166,38 @@ async def handle_camera(request: web.Request) -> web.Response:
         content_type="image/jpeg",
         headers={"Cache-Control": "no-store"},
     )
+
+
+async def handle_phone_screen(request: web.Request) -> web.Response:
+    _auth_or_401(request)
+    data = await asyncio.to_thread(telefon.telefon_ekran_jpeg)
+    if not data:
+        raise web.HTTPServiceUnavailable(text="Phone not connected")
+    return web.Response(
+        body=data,
+        content_type="image/jpeg",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+async def handle_phone_action(request: web.Request) -> web.Response:
+    _auth_or_401(request)
+    body = await request.json()
+    action = body.get("action")
+    if action == "tap":
+        rx = float(body.get("rx", 0))
+        ry = float(body.get("ry", 0))
+        w, h = await asyncio.to_thread(telefon.telefon_olchami)
+        await asyncio.to_thread(telefon.telefon_bos, int(rx * w), int(ry * h))
+    elif action == "key":
+        await asyncio.to_thread(telefon.telefon_tugma, int(body.get("keycode", 3)))
+    elif action == "swipe":
+        w, h = await asyncio.to_thread(telefon.telefon_olchami)
+        dy = int(body.get("dy", -400))
+        await asyncio.to_thread(telefon.telefon_sur, w // 2, h // 2, w // 2, max(50, min(h - 50, h // 2 + dy)))
+    else:
+        return web.json_response({"ok": False, "error": "Unknown phone action"}, status=400)
+    return web.json_response({"ok": True})
 
 
 async def handle_mouse(request: web.Request) -> web.Response:
@@ -315,6 +348,8 @@ async def start_webapp(port: int = 8765):
     app.router.add_get("/", handle_index)
     app.router.add_get("/api/screen", handle_screen)
     app.router.add_get("/api/camera", handle_camera)
+    app.router.add_get("/api/phone/screen", handle_phone_screen)
+    app.router.add_post("/api/phone/action", handle_phone_action)
     app.router.add_get("/api/status", handle_status)
     app.router.add_post("/api/mouse", handle_mouse)
     app.router.add_post("/api/key", handle_key)

@@ -18,6 +18,7 @@ import foydali
 import himoya
 import kuzatuv
 import qoshimcha
+import telefon
 import webapp
 from config import ADMIN_ID, BOT_TOKEN, MINI_APP_URL
 
@@ -25,6 +26,7 @@ bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
 dp.include_router(admin.router)
 dp.include_router(webapp.router)
+dp.include_router(telefon.router)
 dp.include_router(himoya.router)
 dp.include_router(kuzatuv.router)
 dp.include_router(qoshimcha.router)
