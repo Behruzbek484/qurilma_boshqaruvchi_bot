@@ -1,9 +1,12 @@
 import asyncio
 import io
 import re
+import secrets
+import socket
 import subprocess
 from pathlib import Path
 
+import qrcode
 from aiogram import F, Router
 from aiogram.types import (
     BufferedInputFile,
@@ -13,6 +16,8 @@ from aiogram.types import (
     Message,
 )
 from PIL import Image
+from zeroconf import ServiceStateChange
+from zeroconf.asyncio import AsyncServiceBrowser, AsyncServiceInfo, AsyncZeroconf
 
 import admin
 from config import ADMIN_ID
@@ -49,10 +54,14 @@ ULANISH_YOLLARI = (
     "📲 Telefon ulanmagan.\n\n"
     "Ulash uchun:\n"
     "1) Telefonda: Sozlamalar -> Telefon haqida -> Yig'ish raqami (7 marta bosing)\n"
-    "2) Dasturchi parametrlari -> USB debugging / Wireless debugging yoqing\n"
-    "3) USB kabel orqali ulang YOKI bir xil Wi-Fi da:\n"
-    "   • phone_pair IP:PORT KOD\n"
-    "   • phone_connect IP:PORT"
+    "2) Dasturchi parametrlari -> Wi-Fi orqali debugging (Wireless debugging) ni yoqing\n"
+    "3) Pastdagi «📷 QR kod bilan ulash» tugmasini bosing!"
+)
+
+ULASH_TUGMA = InlineKeyboardMarkup(
+    inline_keyboard=[
+        [InlineKeyboardButton(text="📷 QR kod bilan ulash", callback_data="ph_qr")]
+    ]
 )
 
 
@@ -140,7 +149,7 @@ def telefon_matn(matn: str):
 async def telefon_menyu(message: Message):
     devs = await asyncio.to_thread(qurilmalar)
     if not devs:
-        await message.answer(ULANISH_YOLLARI)
+        await message.answer(ULANISH_YOLLARI, reply_markup=ULASH_TUGMA)
         return
     holat = await asyncio.to_thread(telefon_holati)
     rasm = await asyncio.to_thread(telefon_ekran_jpeg)
@@ -221,6 +230,86 @@ async def telefon_text_cmd(message: Message):
         return
     await asyncio.to_thread(telefon_matn, matn)
     await message.answer("⌨️ Telefonga yozildi.")
+
+
+async def _qr_ulanish_kut(message: Message, service_name: str, password: str):
+    azc = AsyncZeroconf()
+    paired = asyncio.Event()
+    connected = asyncio.Event()
+    connect_target: list[str] = []
+
+    async def _handle_service(zc, service_type: str, name: str):
+        info = AsyncServiceInfo(service_type, name)
+        await info.async_request(zc, 3000)
+        if not info.addresses or not info.port:
+            return
+        ip = socket.inet_ntoa(info.addresses[0])
+        addr = f"{ip}:{info.port}"
+
+        if service_type == "_adb-tls-pairing._tcp.local." and service_name in name and not paired.is_set():
+            code, out, err = await asyncio.to_thread(_adb, "pair", addr, password, timeout=15)
+            txt = (out + err).decode("utf-8", errors="ignore").strip()
+            if code == 0 and "Successfully paired" in txt:
+                paired.set()
+            else:
+                await message.answer(f"⚠️ Pair natijasi: {txt}")
+        elif service_type == "_adb-tls-connect._tcp.local." and not connected.is_set():
+            connect_target.append(addr)
+            if paired.is_set():
+                code, out, err = await asyncio.to_thread(_adb, "connect", addr, timeout=15)
+                if code == 0:
+                    connected.set()
+
+    def _on_change(zeroconf, service_type, name, state_change):
+        if state_change in (ServiceStateChange.Added, ServiceStateChange.Updated):
+            asyncio.create_task(_handle_service(zeroconf, service_type, name))
+
+    browser = AsyncServiceBrowser(
+        azc.zeroconf,
+        ["_adb-tls-pairing._tcp.local.", "_adb-tls-connect._tcp.local."],
+        handlers=[_on_change],
+    )
+    try:
+        await asyncio.wait_for(paired.wait(), timeout=90)
+        if not connected.is_set() and connect_target:
+            await asyncio.to_thread(_adb, "connect", connect_target[-1], timeout=15)
+            connected.set()
+        else:
+            await asyncio.wait_for(connected.wait(), timeout=15)
+        holat = await asyncio.to_thread(telefon_holati)
+        await message.answer(f"✅ Telefon muvaffaqiyatli ulandi!\n\n{holat}", reply_markup=TELEFON_PULT)
+    except asyncio.TimeoutError:
+        if paired.is_set():
+            await message.answer("✅ Ulandi! Endi `📲 Telefon` tugmasini bosing.", reply_markup=TELEFON_PULT)
+        else:
+            await message.answer("⏱ QR kod vaqti tugadi (90s). Qaytadan urinib ko'ring.")
+    finally:
+        await browser.async_cancel()
+        await azc.async_close()
+
+
+@router.callback_query(F.data == "ph_qr")
+@router.message(F.text.lower() == "phone_qr")
+async def telefon_qr_boshla(event: CallbackQuery | Message):
+    msg = event.message if isinstance(event, CallbackQuery) else event
+    service_name = f"studio-{secrets.token_hex(3)}"
+    password = secrets.token_hex(4)
+    payload = f"WIFI:T:ADB;S:{service_name};P:{password};;"
+
+    img = qrcode.make(payload)
+    bufer = io.BytesIO()
+    img.save(bufer, format="PNG")
+
+    await msg.answer_photo(
+        BufferedInputFile(bufer.getvalue(), filename="adb_qr.png"),
+        caption=(
+            "📷 Telefonda:\n"
+            "Wi-Fi orqali debugging -> **Qurilmani QR kod orqali ulash** ni oching va shu QR kodni skanerlang (90 soniya)."
+        ),
+    )
+    if isinstance(event, CallbackQuery):
+        await event.answer()
+    asyncio.create_task(_qr_ulanish_kut(msg, service_name, password))
 
 
 @router.message(buyruq("phone_url"))
