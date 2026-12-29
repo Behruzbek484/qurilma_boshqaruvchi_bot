@@ -28,8 +28,8 @@
     .panel { display: none; }
     .panel.active { display: block; }
     .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 12px; margin-bottom: 10px; }
-    .screen-wrap { position: relative; border-radius: 10px; overflow: hidden; border: 1px solid var(--border); background: #000; margin-bottom: 10px; }
-    .screen-wrap img { width: 100%; display: block; cursor: crosshair; }
+    .screen-wrap { position: relative; border-radius: 10px; overflow: hidden; border: 1px solid var(--border); background: #000; margin-bottom: 10px; display: flex; justify-content: center; }
+    .screen-wrap img { max-width: 100%; max-height: 70vh; width: auto; height: auto; display: block; cursor: crosshair; object-fit: contain; }
     .row { display: flex; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
     button.btn { flex: 1; min-width: 72px; padding: 10px 8px; border-radius: 10px; border: 1px solid var(--border); background: var(--card); color: var(--text); font-size: 13px; font-weight: 500; cursor: pointer; }
     button.btn:active { background: var(--card-hover); transform: scale(0.98); }
@@ -173,6 +173,9 @@
     const tg = window.Telegram.WebApp;
     tg.ready();
     tg.expand();
+    if (typeof tg.requestFullscreen === "function") {
+      try { tg.requestFullscreen(); } catch (e) {}
+    }
 
     const initData = tg.initData || "";
     let liveOn = true;

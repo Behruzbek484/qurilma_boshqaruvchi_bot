@@ -66,7 +66,7 @@ async def main():
             await asyncio.sleep(5)
 
     await set_commands()
-    await webapp.start_webapp()
+    await webapp.start_webapp(bot=bot)
     himoya.start_himoya(bot)
     try:
         while True:

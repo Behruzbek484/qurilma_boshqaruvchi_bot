@@ -76,6 +76,7 @@ TUNNEL_URL: str | None = None
 _tunnel_proc: asyncio.subprocess.Process | None = None
 _tunnel_task: asyncio.Task | None = None
 _runner: web.AppRunner | None = None
+_bot = None
 _last_phone_notify = 0.0
 
 ALLOWED_HOTKEYS = {
@@ -208,18 +209,17 @@ async def handle_phone_ws(request: web.Request) -> web.WebSocketResponse:
     pin = request.query.get("pin", "")
     if pin != BOT_PIN:
         raise web.HTTPUnauthorized(text="Bad PIN")
-    ws = web.WebSocketResponse(max_msg_size=10 * 1024 * 1024)
+    ws = web.WebSocketResponse(max_msg_size=10 * 1024 * 1024, heartbeat=25)
     await ws.prepare(request)
     telefon.set_ws_agent(ws)
     logging.info("Android APK agent ulandi")
     now = asyncio.get_running_loop().time()
-    if now - _last_phone_notify > 30:
+    if _bot is not None and (now - _last_phone_notify > 30):
         _last_phone_notify = now
         try:
-            import main
-            await main.bot.send_message(ADMIN_ID, "📲 Telefon (Nazorat Agent) ulandi!")
-        except Exception:
-            pass
+            await _bot.send_message(ADMIN_ID, "📲 Telefon (Nazorat Agent) ulandi!")
+        except Exception as e:
+            logging.warning("Telefon ulanish xabari yuborilmadi: %s", e)
     try:
         async for msg in ws:
             if msg.type == WSMsgType.TEXT:
@@ -374,8 +374,9 @@ async def _start_tunnel(port: int):
         await asyncio.sleep(3)
 
 
-async def start_webapp(port: int = 8765):
-    global _runner, _tunnel_task
+async def start_webapp(port: int = 8765, bot=None):
+    global _runner, _tunnel_task, _bot
+    _bot = bot
     app = web.Application()
     app.router.add_get("/", handle_index)
     app.router.add_get("/api/screen", handle_screen)
