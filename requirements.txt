@@ -5,5 +5,3 @@ pyperclip
 Pillow
 psutil
 edge-tts
-qrcode
-zeroconf
