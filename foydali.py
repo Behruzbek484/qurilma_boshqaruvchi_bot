@@ -2,16 +2,18 @@ import ast
 import asyncio
 import ctypes
 import operator
+import os
 import shutil
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 import aiohttp
 import psutil
 import pyautogui
 from aiogram import F, Router
-from aiogram.types import FSInputFile, Message
+from aiogram.types import CallbackQuery, FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 import admin
 from config import ADMIN_ID
@@ -145,6 +147,38 @@ async def fon_rasmi(message: Message):
     await message.bot.download(message.photo[-1], destination=yol)
     ctypes.windll.user32.SystemParametersInfoW(20, 0, str(yol), 3)
     await message.answer("🖼 Fon rasmi o'zgartirildi.")
+
+
+@router.message(F.photo)
+async def rasm_yuborish(message: Message):
+    papka = Path.home() / "Pictures" / "BotRasmlar"
+    papka.mkdir(parents=True, exist_ok=True)
+    nom = f"rasm_{int(time.time())}.jpg"
+    yol = papka / nom
+    await message.bot.download(message.photo[-1], destination=yol)
+    os.startfile(yol)
+    await message.answer(
+        f"🖼 Rasm noutbukka saqlandi va ekranda ochildi:\n{yol}",
+        reply_markup=InlineKeyboardMarkup(
+            inline_keyboard=[
+                [InlineKeyboardButton(text="🖥 Fon rasmi qilish", callback_data=f"wp_{nom}")]
+            ]
+        ),
+    )
+
+
+@router.callback_query(F.from_user.id == ADMIN_ID, F.data.startswith("wp_"))
+async def rasmni_fon_qil(call: CallbackQuery):
+    if not admin.OCHIQ:
+        await call.answer("🔒 Tizim qulflangan")
+        return
+    nom = Path(call.data.removeprefix("wp_")).name
+    yol = Path.home() / "Pictures" / "BotRasmlar" / nom
+    if not yol.is_file():
+        await call.answer("❌ Rasm topilmadi", show_alert=True)
+        return
+    ctypes.windll.user32.SystemParametersInfoW(20, 0, str(yol), 3)
+    await call.answer("🖥 Fon rasmi o'zgartirildi!", show_alert=True)
 
 
 @router.message(F.text.lower() == "sleep")

@@ -15,7 +15,7 @@ from urllib.parse import parse_qsl
 import psutil
 import pyautogui
 import pyperclip
-from aiohttp import WSMsgType, web
+from aiohttp import ClientSession, ClientTimeout, WSMsgType, web
 from aiogram import F, Router
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message, WebAppInfo
 
@@ -75,6 +75,7 @@ CLOUDFLARED = Path(__file__).resolve().parent / "cloudflared.exe"
 TUNNEL_URL: str | None = None
 _tunnel_proc: asyncio.subprocess.Process | None = None
 _tunnel_task: asyncio.Task | None = None
+_watchdog_task: asyncio.Task | None = None
 _runner: web.AppRunner | None = None
 _bot = None
 _last_phone_notify = 0.0
@@ -348,6 +349,8 @@ async def _start_tunnel(port: int):
         _tunnel_proc = await asyncio.create_subprocess_exec(
             str(CLOUDFLARED),
             "tunnel",
+            "--protocol",
+            "http2",
             "--url",
             f"http://127.0.0.1:{port}",
             "--no-autoupdate",
@@ -374,8 +377,41 @@ async def _start_tunnel(port: int):
         await asyncio.sleep(3)
 
 
+async def _tunnel_tekshir(url: str) -> bool:
+    try:
+        async with ClientSession(timeout=ClientTimeout(total=6)) as s:
+            async with s.get(url) as resp:
+                return resp.status == 200
+    except Exception:
+        return False
+
+
+async def _tunnel_watchdog():
+    global TUNNEL_URL
+    xato_soni = 0
+    while True:
+        await asyncio.sleep(45)
+        if CF_TUNNEL_TOKEN and MINI_APP_URL:
+            continue
+        if _tunnel_proc is None or _tunnel_proc.returncode is not None:
+            continue
+        if not TUNNEL_URL:
+            xato_soni += 1
+        else:
+            ok = await _tunnel_tekshir(TUNNEL_URL)
+            xato_soni = 0 if ok else xato_soni + 1
+        if xato_soni >= 2:
+            xato_soni = 0
+            logging.warning("Tunnel ishlamay qoldi, cloudflared qayta ishga tushirilmoqda...")
+            TUNNEL_URL = None
+            try:
+                _tunnel_proc.terminate()
+            except Exception:
+                pass
+
+
 async def start_webapp(port: int = 8765, bot=None):
-    global _runner, _tunnel_task, _bot
+    global _runner, _tunnel_task, _watchdog_task, _bot
     _bot = bot
     app = web.Application()
     app.router.add_get("/", handle_index)
@@ -398,9 +434,12 @@ async def start_webapp(port: int = 8765, bot=None):
     site = web.TCPSite(_runner, "127.0.0.1", port)
     await site.start()
     _tunnel_task = asyncio.create_task(_start_tunnel(port))
+    _watchdog_task = asyncio.create_task(_tunnel_watchdog())
 
 
 async def stop_webapp():
+    if _watchdog_task:
+        _watchdog_task.cancel()
     if _tunnel_task:
         _tunnel_task.cancel()
     if _tunnel_proc and _tunnel_proc.returncode is None:
@@ -412,9 +451,18 @@ async def stop_webapp():
 @router.message(F.text == MINI_APP)
 @router.message(F.text.lower() == "miniapp")
 async def open_miniapp(message: Message):
+    global TUNNEL_URL
+    if TUNNEL_URL and not (CF_TUNNEL_TOKEN and MINI_APP_URL):
+        if not await _tunnel_tekshir(TUNNEL_URL):
+            TUNNEL_URL = None
+            if _tunnel_proc and _tunnel_proc.returncode is None:
+                try:
+                    _tunnel_proc.terminate()
+                except Exception:
+                    pass
     if not TUNNEL_URL:
         await message.answer(
-            "⏳ Mini App tunneli hali tayyorlanmoqda (5-10 soniyadan keyin qayta bosing)."
+            "⏳ Mini App tunneli qayta ulanmoqda (5-10 soniyadan keyin qayta bosing)."
         )
         return
     await message.answer(

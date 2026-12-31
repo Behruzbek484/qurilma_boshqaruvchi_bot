@@ -203,7 +203,10 @@ async def ilovalar_menyu(call: CallbackQuery):
 async def ilovani_yop(call: CallbackQuery):
     pid = int(call.data.removeprefix("kz_kill_"))
     natija = _jarayon_yop(pid)
-    await call.answer(natija, show_alert=True)
+    try:
+        await call.answer(natija, show_alert=True)
+    except Exception:
+        pass
     await asyncio.sleep(0.5)
     faol = faol_ilova()
     royxat = ochiq_ilovalar()
